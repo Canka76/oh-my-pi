@@ -19,6 +19,7 @@ import {
 import { getConfiguredThinkingLevelMetadata } from "@oh-my-pi/pi-tui/thinking";
 import { expandTilde } from "../tools/path-utils";
 import type { SubcommandDef, TuiSlashCommandRuntime } from "./types";
+import { listPresets } from "./builtin-presets";
 
 /** Options shared by the declarative subcommand completers. */
 interface SubcommandCompletionOptions {
@@ -435,4 +436,35 @@ function buildDirectoryCompletionDisplayValue(
 	// The project directory itself: `""` would render as `/`, the filesystem root.
 	if (relative === "") return "./";
 	return prefix.startsWith("./") ? `./${relative}/` : `${relative}/`;
+}
+
+/**
+ * Build getArgumentCompletions for /preset.
+ * Returns fixed subcommands (list, save, delete) plus the names of all
+ * discovered presets from the presets directory. Uses `listPresets()` so
+ * the directory layout and extension filtering live in one place.
+ */
+export function buildPresetArgumentCompletions(): (prefix: string) => Promise<AutocompleteItem[] | null> {
+	return async (argumentPrefix: string) => {
+		// Past the first token: no completions for the name argument of save/delete.
+		if (argumentPrefix.includes(" ")) return null;
+		const lower = argumentPrefix.toLowerCase();
+		const fixed: AutocompleteItem[] = [
+			{ value: "list ", label: "list", description: "List all presets" },
+			{ value: "save ", label: "save", description: "Save current settings as a preset" },
+			{ value: "delete ", label: "delete", description: "Delete a preset" },
+		].filter(item => item.label.startsWith(lower));
+
+		let presets: Awaited<ReturnType<typeof listPresets>>;
+		try {
+			presets = await listPresets();
+		} catch {
+			return null;
+		}
+		const presetItems: AutocompleteItem[] = presets
+			.filter(p => p.name.startsWith(lower))
+			.map(p => ({ value: `${p.name} `, label: p.name, description: p.description }));
+
+		return [...fixed, ...presetItems];
+	};
 }
